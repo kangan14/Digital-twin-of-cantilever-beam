@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Solid Beam Digital Twin - Dark Theme</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: Arial, sans-serif; color: #fff; }
+        #canvas-container { width: 100vw; height: 100vh; }
+        
+        /* Top-Left Legend Box (Enlarged) */
+        #legend {
+            position: absolute; top: 24px; left: 24px;
+            background: rgba(10, 10, 10, 0.9);
+            padding: 22px 24px;
+            border-radius: 12px;
+            border: 1px solid #555;
+            font-family: monospace;
+            color: #fff;
+            min-width: 195px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+        }
+        #legend h4 { margin: 0 0 14px 0; font-size: 16px; letter-spacing: 0.4px; }
+        .legend-body { display: flex; align-items: stretch; }
+        .legend-bar {
+            width: 34px; height: 260px;
+            background: linear-gradient(to top, blue, cyan, green, yellow, red);
+            border: 1px solid #fff;
+            border-radius: 3px;
+            flex-shrink: 0;
+        }
+        .legend-labels {
+            height: 260px;
+            margin-left: 14px;
+            display: flex;
+            flex-direction: column-reverse;
+            justify-content: space-between;
+            font-size: 15px;
+            font-weight: bold;
+        }
+        
+        /* Top-Right Dashboard Box (Enlarged) */
+        #dashboard {
+            position: absolute; top: 24px; right: 24px;
+            background: rgba(10, 10, 10, 0.9);
+            padding: 24px;
+            border-radius: 12px;
+            border: 1px solid #555;
+            width: 380px;
+            color: #fff;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+        }
+        
+        .metric-card {
+            background: #202020;
+            border: 1px solid #484848;
+            border-radius: 10px;
+            padding: 18px;
+            margin-bottom: 16px;
+            text-align: center;
+        }
+        .metric-title {
+            font-size: 14px;
+            font-weight: bold;
+            color: #bbb;
+            letter-spacing: 0.8px;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+        .metric-value {
+            font-size: 34px;
+            font-weight: bold;
+            color: #00ffcc;
+            text-shadow: 0 0 10px rgba(0, 255, 204, 0.35);
+        }
+        .metric-value-sub {
+            font-size: 24px;
+            font-weight: bold;
+            color: #ffffff;
+        }
+
+        /* Bottom-Left Upload Panel (Enlarged) */
+        #upload-panel {
+            position: absolute; bottom: 24px; left: 24px;
+            background: rgba(10, 10, 10, 0.9);
+            padding: 22px;
+            border-radius: 12px;
+            border: 1px solid #555;
+            color: #fff;
+            width: 360px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+        }
+        #upload-panel label, #crack-panel label {
+            font-size: 14px;
+            font-weight: bold;
+            letter-spacing: 0.4px;
+            display: block;
+            margin-bottom: 8px;
+        }
+        input[type="file"] {
+            font-size: 13px;
+            margin-top: 6px;
+            margin-bottom: 6px;
+            width: 100%;
+            color: #ddd;
+        }
+        
+        /* Action Buttons (Enlarged) */
+        button {
+            margin-top: 10px;
+            padding: 13px 18px;
+            background: #008cba;
+            color: white;
+            border: none;
+            border-radius: 7px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 15px;
+            width: 100%;
+            transition: background 0.2s;
+        }
+        button:hover { background: #005f73; }
+        
+        #toggle-stream-btn { margin-top: 4px; background: #d9534f; font-size: 15px; padding: 14px; }
+        #toggle-stream-btn:hover { background: #c9302c; }
+        #toggle-stream-btn.paused { background: #5cb85c; }
+        #toggle-stream-btn.paused:hover { background: #4cae4c; }
+
+        /* Bottom-Right Crack Detection Panel (Enlarged) */
+        #crack-panel {
+            position: absolute; bottom: 24px; right: 24px;
+            background: rgba(10, 10, 10, 0.9);
+            padding: 22px;
+            border-radius: 12px;
+            border: 1px solid #555;
+            color: #fff;
+            width: 400px;
+            max-height: 75vh;
+            overflow-y: auto;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+        }
+        #crack-result { margin-top: 12px; font-size: 14px; }
+        #crack-badge { display: inline-block; padding: 8px 14px; border-radius: 6px; font-weight: bold; font-size: 15px; }
+        .crack-yes { background: #d9534f; } .crack-no { background: #2e8b57; }
+        #crack-image { width: 100%; margin-top: 12px; border: 1px solid #555; border-radius: 6px; display: none; }
+        #crack-stats { font-family: monospace; font-size: 13px; line-height: 1.65; margin-top: 10px; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="legend">
+        <h4>Deflection (mm)</h4>
+        <div class="legend-body">
+            <div class="legend-bar"></div>
+            <div class="legend-labels" id="legend-values"></div>
+        </div>
+    </div>
+
+    <div id="dashboard">
+        <div class="metric-card">
+            <div class="metric-title">LVDT Deflection (L07)</div>
+            <div class="metric-value" id="deflection-display">0.000 mm</div>
+        </div>
+        
+        <div class="metric-card">
+            <div class="metric-title">Extracted 3D Dims (L x W x T)</div>
+            <div class="metric-value-sub" id="dims-display">0 x 0 x 0 mm</div>
+        </div>
+        
+        <button id="toggle-stream-btn" onclick="toggleStream()">Stop Deflection Stream</button>
+    </div>
+
+    <div id="upload-panel">
+        <label>UPLOAD TOP & SIDE BEAM IMAGES:</label>
+        <input type="file" id="image-input" multiple accept="image/*">
+        <button onclick="uploadImages()">Extract 3D Model</button>
+    </div>
+
+    <div id="crack-panel">
+        <label>CRACK DETECTION - UPLOAD BEAM IMAGE:</label>
+        <input type="file" id="crack-input" accept="image/*">
+        <button onclick="detectCrack()">Detect Cracks</button>
+        <div id="crack-result">
+            <span id="crack-badge" style="display:none;"></span>
+            <div id="crack-stats"></div>
+            <img id="crack-image" alt="Crack detection result">
+        </div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        const API_URL = "http://localhost:5001/api/data";
+        const VISUAL_SCALE = 2.0;           // Controls visual deflection scale relative to mm
+        const MAX_LEGEND_MM = 5.0;          // -5.000 mm at top maps to red
+        const MAX_VISUAL_BEND_RATIO = 0.65; // Caps visual tip displacement relative to beam visual height
+
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a1a);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 10000);
+        camera.position.set(400, 300, 900);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight1.position.set(300, 500, 400);
+        scene.add(dirLight1);
+
+        const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.3);
+        dirLight2.position.set(-300, -200, -300);
+        scene.add(dirLight2);
+
+        const grid = new THREE.GridHelper(2000, 40, 0x444444, 0x222222);
+        grid.position.y = -50;
+        scene.add(grid);
+
+        let beamMesh, edgeLines;
+        let L = 0, W = 0, H = 0, visualH = 0;
+        let originalYPositions = null;
+        let originalEdgeYPositions = null;
+        let isStreamActive = true;
+
+        function toggleStream() {
+            isStreamActive = !isStreamActive;
+            const btn = document.getElementById('toggle-stream-btn');
+            
+            if (isStreamActive) {
+                btn.innerText = "Stop Deflection Stream";
+                btn.classList.remove('paused');
+            } else {
+                btn.innerText = "Resume Deflection Stream";
+                btn.classList.add('paused');
+            }
+        }
+
+        function createBeamGeometry(length, width, thickness) {
+            if (length <= 0 || width <= 0 || thickness <= 0) return;
+            if (beamMesh) scene.remove(beamMesh);
+            if (edgeLines) scene.remove(edgeLines);
+
+            L = length; 
+            W = width; 
+            H = thickness;
+            visualH = Math.max(H, 40.0);
+
+            const geometry = new THREE.BoxGeometry(L, visualH, W, 100, 5, 10);
+            geometry.translate(L / 2, visualH / 2, 0);
+
+            const count = geometry.attributes.position.count;
+            geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+
+            const posArr = geometry.attributes.position.array;
+            originalYPositions = new Float32Array(count);
+            for (let i = 0; i < count; i++) {
+                originalYPositions[i] = posArr[i * 3 + 1];
+            }
+
+            const material = new THREE.MeshPhongMaterial({ 
+                vertexColors: true,
+                shininess: 30,
+                flatShading: false
+            });
+
+            beamMesh = new THREE.Mesh(geometry, material);
+            scene.add(beamMesh);
+
+            const edges = new THREE.EdgesGeometry(geometry);
+            const edgeCount = edges.attributes.position.count;
+            const edgePosArr = edges.attributes.position.array;
+            originalEdgeYPositions = new Float32Array(edgeCount);
+            for (let i = 0; i < edgeCount; i++) {
+                originalEdgeYPositions[i] = edgePosArr[i * 3 + 1];
+            }
+
+            edgeLines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000 }));
+            scene.add(edgeLines);
+
+            controls.target.set(L / 2, visualH / 2, 0);
+            controls.update();
+
+            updateBeam(0.0);
+        }
+
+        function getJetColor(val) {
+            val = Math.max(0, Math.min(1, val));
+            if (val <= 0.01) {
+                return { r: 0, g: 0, b: 1 }; // Pure blue at zero deflection
+            }
+            if (val <= 0.125) {
+                return { r: 0, g: 0, b: 0.5 + (val / 0.125) * 0.5 };
+            }
+            return {
+                r: Math.max(0, Math.min(1, 1.5 - Math.abs(val * 4 - 3))),
+                g: Math.max(0, Math.min(1, 1.5 - Math.abs(val * 4 - 2))),
+                b: Math.max(0, Math.min(1, 1.5 - Math.abs(val * 4 - 1)))
+            };
+        }
+
+        function computeDy(x, visualMaxDef) {
+            const s = Math.max(0, Math.min(1, x / L));
+            return -visualMaxDef * Math.pow(s, 2) * (3.0 - 2.0 * s);
+        }
+
+        function updateBeam(deflection) {
+            if (!beamMesh || !originalYPositions || L <= 0) return;
+
+            const pos = beamMesh.geometry.attributes.position;
+            const col = beamMesh.geometry.attributes.color;
+            const absDef = Math.abs(deflection);
+            const isZero = absDef < 1e-6;
+
+            const maxAllowedVisual = visualH * MAX_VISUAL_BEND_RATIO;
+            const rawVisualDef = deflection * VISUAL_SCALE;
+            const visualMaxDef = isZero
+                ? 0
+                : Math.sign(rawVisualDef) * Math.min(Math.abs(rawVisualDef), maxAllowedVisual);
+
+            // Map deflection magnitude against MAX_LEGEND_MM (-5.000 mm = red)
+            const legendScale = Math.max(MAX_LEGEND_MM, 1e-6);
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const s = Math.max(0, Math.min(1, x / L));
+                const dy = isZero ? 0 : computeDy(x, visualMaxDef);
+
+                pos.setY(i, originalYPositions[i] + dy);
+
+                const localDefMm = absDef * Math.pow(s, 2) * (3.0 - 2.0 * s);
+                const ratio = isZero ? 0 : Math.min(1, localDefMm / legendScale);
+                const rgb = isZero ? { r: 0, g: 0, b: 1 } : getJetColor(ratio);
+                col.setXYZ(i, rgb.r, rgb.g, rgb.b);
+            }
+
+            pos.needsUpdate = true;
+            col.needsUpdate = true;
+
+            if (edgeLines && originalEdgeYPositions) {
+                const edgePos = edgeLines.geometry.attributes.position;
+                for (let i = 0; i < edgePos.count; i++) {
+                    const x = edgePos.getX(i);
+                    const dy = isZero ? 0 : computeDy(x, visualMaxDef);
+                    edgePos.setY(i, originalEdgeYPositions[i] + dy);
+                }
+                edgePos.needsUpdate = true;
+            }
+
+            updateLegend();
+        }
+
+        function updateLegend() {
+            const labelsContainer = document.getElementById('legend-values');
+            labelsContainer.innerHTML = '';
+            for (let i = 0; i <= 4; i++) {
+                const val = (MAX_LEGEND_MM * (i / 4)).toFixed(3);
+                const span = document.createElement('span');
+                span.innerText = `-${val}`;
+                labelsContainer.appendChild(span);
+            }
+        }
+
+        updateLegend();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        async function uploadImages() {
+            const input = document.getElementById('image-input');
+            if (!input.files.length) return alert("Select photos first.");
+
+            const formData = new FormData();
+            for (let file of input.files) formData.append('images', file);
+
+            try {
+                const res = await fetch('http://localhost:5001/api/upload-beam', { method: 'POST', body: formData });
+                const data = await res.json();
+                alert(`Extracted Dims:\nL: ${data.dimensions.length}mm\nW: ${data.dimensions.width}mm\nT: ${data.dimensions.thickness}mm`);
+            } catch(e) {
+                alert("Upload failed. Ensure backend.py is running.");
+            }
+        }
+
+        async function detectCrack() {
+            const input = document.getElementById('crack-input');
+            if (!input.files.length) return alert("Select a beam image first.");
+
+            const badge = document.getElementById('crack-badge');
+            const stats = document.getElementById('crack-stats');
+            const img = document.getElementById('crack-image');
+            badge.style.display = 'inline-block';
+            badge.className = '';
+            badge.innerText = 'Analysing...';
+            stats.innerText = '';
+            img.style.display = 'none';
+
+            const formData = new FormData();
+            formData.append('image', input.files[0]);
+
+            try {
+                const res = await fetch('http://localhost:5001/api/detect-crack', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) { badge.innerText = data.error || 'Detection failed'; return; }
+
+                badge.className = data.crack_detected ? 'crack-yes' : 'crack-no';
+                badge.innerText = data.crack_detected ? `CRACK DETECTED - ${data.severity}` : 'NO CRACK DETECTED';
+                stats.innerText =
+                    `Confidence    : ${(data.max_confidence * 100).toFixed(1)} %\n` +
+                    `Flagged tiles : ${data.flagged_tiles} / ${data.total_tiles}\n` +
+                    `Affected area : ${data.affected_area_pct} %\n` +
+                    `Crack regions : ${data.boxes.length}`;
+                stats.style.whiteSpace = 'pre';
+                img.src = data.annotated_image;
+                img.style.display = 'block';
+            } catch (e) {
+                badge.innerText = 'Failed. Ensure backend.py is running.';
+            }
+        }
+
+        let isFetching = false;
+        async function fetchData() {
+            if (!isStreamActive || isFetching) return;
+            isFetching = true;
+
+            try {
+                const res = await fetch(API_URL);
+                const data = await res.json();
+
+                const deflection = Number.isFinite(Number(data.deflection)) ? Number(data.deflection) : 0.0;
+
+                document.getElementById('deflection-display').innerText = `${deflection.toFixed(3)} mm`;
+                document.getElementById('dims-display').innerText = `${data.beam.length} x ${data.beam.width} x ${data.beam.thickness} mm`;
+
+                if (data.beam.length !== L || data.beam.width !== W || data.beam.thickness !== H) {
+                    createBeamGeometry(data.beam.length, data.beam.width, data.beam.thickness);
+                }
+
+                updateBeam(deflection);
+            } catch (err) {
+            } finally {
+                isFetching = false;
+            }
+        }
+
+        setInterval(fetchData, 50);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>

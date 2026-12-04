@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LVDT & Strain Gauge Dashboard</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+        body { margin: 0; padding: 32px 40px; background: #121417; color: #e9ecef; }
+        .header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+            margin-bottom: 32px;
+            border-bottom: 1px solid #2c3035;
+            padding-bottom: 20px;
+        }
+        .title { font-size: 28px; font-weight: 700; margin: 0; }
+        .stats-bar { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+        .stat-pill {
+            background: #1e2227;
+            border: 1px solid #343a40;
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-size: 16px;
+        }
+        .stat-pill strong { color: #00e5ff; font-size: 20px; }
+
+        .section-title {
+            font-size: 18px;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: #adb5bd;
+            margin: 28px 0 16px;
+            font-weight: 700;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+        }
+        .card {
+            background: #1c1f24;
+            border: 1px solid #2f343a;
+            border-radius: 14px;
+            padding: 28px 24px;
+            min-height: 150px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+        }
+        .card-label {
+            font-size: 16px;
+            color: #9aa0a6;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+        .card-value {
+            font-size: 40px;
+            font-weight: 700;
+            line-height: 1.15;
+        }
+        .strain .card-value { color: #ffc107; }
+        .lvdt .card-value { color: #00ffcc; }
+        .unit {
+            font-size: 18px;
+            color: #868e96;
+            font-weight: 500;
+            margin-left: 6px;
+        }
+
+        .bottom-controls {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 18px;
+            margin-top: 36px;
+            padding-top: 24px;
+            border-top: 1px solid #2c3035;
+        }
+        button {
+            padding: 16px 32px;
+            border: none;
+            border-radius: 10px;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 18px;
+            min-width: 190px;
+            transition: opacity 0.2s, transform 0.1s;
+        }
+        button:hover { opacity: 0.92; }
+        button:active { transform: scale(0.99); }
+        .btn-toggle { background: #dc3545; color: #fff; }
+        .btn-toggle.paused { background: #0d6efd; }
+        .btn-clear { background: #495057; color: #fff; }
+        .btn-export { background: #198754; color: #fff; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1 class="title">Sensor Telemetry Dashboard</h1>
+        <div class="stats-bar">
+            <div class="stat-pill">Rate: <strong id="rps">0</strong> readings/sec</div>
+            <div class="stat-pill">Logged: <strong id="logged">0</strong> rows</div>
+        </div>
+    </div>
+
+    <div class="section-title">Strain Gauges (L01 – L04)</div>
+    <div class="grid strain">
+        <div class="card"><div class="card-label">Channel L01</div><div class="card-value"><span id="L01">0.00</span><span class="unit">µε</span></div></div>
+        <div class="card"><div class="card-label">Channel L02</div><div class="card-value"><span id="L02">0.00</span><span class="unit">µε</span></div></div>
+        <div class="card"><div class="card-label">Channel L03</div><div class="card-value"><span id="L03">0.00</span><span class="unit">µε</span></div></div>
+        <div class="card"><div class="card-label">Channel L04</div><div class="card-value"><span id="L04">0.00</span><span class="unit">µε</span></div></div>
+    </div>
+
+    <div class="section-title">LVDT Sensors (L05 – L08)</div>
+    <div class="grid lvdt">
+        <div class="card"><div class="card-label">Channel L05</div><div class="card-value"><span id="L05">0.000</span><span class="unit">mm</span></div></div>
+        <div class="card"><div class="card-label">Channel L06</div><div class="card-value"><span id="L06">0.000</span><span class="unit">mm</span></div></div>
+        <div class="card"><div class="card-label">Channel L07</div><div class="card-value"><span id="L07">0.000</span><span class="unit">mm</span></div></div>
+        <div class="card"><div class="card-label">Channel L08</div><div class="card-value"><span id="L08">0.000</span><span class="unit">mm</span></div></div>
+    </div>
+
+    <div class="bottom-controls">
+        <button id="toggle-btn" class="btn-toggle" onclick="toggleStream()">Pause</button>
+        <button class="btn-clear" onclick="clearLog()">Clear Log</button>
+        <button class="btn-export" onclick="exportExcel()">Export to Excel</button>
+    </div>
+
+    <script>
+        const API_BASE = "http://localhost:5000";
+        let isRunning = true;
+        let isFetching = false;
+
+        function toggleStream() {
+            isRunning = !isRunning;
+            const btn = document.getElementById("toggle-btn");
+            btn.innerText = isRunning ? "Pause" : "Resume";
+            btn.classList.toggle("paused", !isRunning);
+        }
+
+        async function clearLog() {
+            await fetch(`${API_BASE}/api/clear`, { method: "POST" });
+            document.getElementById("logged").innerText = "0";
+            document.getElementById("rps").innerText = "0";
+        }
+
+        function exportExcel() {
+            window.location.href = `${API_BASE}/api/export`;
+        }
+
+        async function fetchData() {
+            if (!isRunning || isFetching) return;
+            isFetching = true;
+            try {
+                const res = await fetch(`${API_BASE}/api/data`);
+                const data = await res.json();
+
+                for (const [ch, val] of Object.entries(data.strain_gauges)) {
+                    document.getElementById(ch).innerText = Number(val).toFixed(2);
+                }
+                for (const [ch, val] of Object.entries(data.lvdts)) {
+                    document.getElementById(ch).innerText = Number(val).toFixed(3);
+                }
+
+                document.getElementById("rps").innerText = data.readings_per_sec;
+                document.getElementById("logged").innerText = data.total_logged;
+            } catch (err) {
+                console.error("Error fetching sensor data:", err);
+            } finally {
+                isFetching = false;
+            }
+        }
+
+        // Poll every 50 ms (~20 readings/sec max over HTTP)
+        setInterval(fetchData, 50);
+    </script>
+</body>
+</html>
